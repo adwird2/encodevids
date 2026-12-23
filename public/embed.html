@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EncodeVids Player</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<style>html,body{margin:0;height:100%;background:#000}video{width:100%;height:100%}
+#msg{color:#fff;font-family:system-ui;text-align:center;padding-top:40vh}</style></head><body>
+<video id="v" controls playsinline poster=""></video><div id="msg" style="display:none"></div>
+<script>
+const id=location.pathname.split('/').pop();
+fetch('/api/videos/'+id).then(r=>r.json()).then(v=>{
+  const el=document.getElementById('v');
+  if(v.thumbUrl)el.poster=v.thumbUrl;
+  document.title=v.title||'EncodeVids Player';
+  if(v.status!=='done'){el.style.display='none';const m=document.getElementById('msg');
+    m.style.display='block';m.textContent=v.status==='failed'?'Encoding gagal.':'Video sedang di-encode ('+v.progress+'%)…';return}
+  if(el.canPlayType('application/vnd.apple.mpegurl'))el.src=v.hlsUrl;
+  else{const h=new Hls();h.loadSource(v.hlsUrl);h.attachMedia(el)}
+}).catch(()=>{document.getElementById('msg').style.display='block';
+  document.getElementById('msg').textContent='Video tidak ditemukan.'});
+</script></body></html>

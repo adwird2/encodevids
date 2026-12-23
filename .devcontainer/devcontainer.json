@@ -1,0 +1,1 @@
+{"forwardPorts":[3000],"image":"mcr.microsoft.com/devcontainers/javascript-node:22","name":"EncodeVids","portsAttributes":{"3000":{"label":"EncodeVids","visibility":"public"}},"postCreateCommand":"sudo apt-get update && sudo apt-get install -y ffmpeg","remoteEnv":{"PORT":"3000"}}

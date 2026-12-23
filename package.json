@@ -1,0 +1,1 @@
+{"description":"Platform encoding video: upload -> HLS multi-kualitas -> embed","engines":{"node":">=18"},"main":"server.js","name":"encodevids","scripts":{"start":"node server.js"},"version":"0.1.0"}

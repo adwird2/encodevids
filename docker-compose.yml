@@ -1,0 +1,12 @@
+services:
+  encodevids:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      ADMIN_TOKEN: "${ADMIN_TOKEN:?isi ADMIN_TOKEN dulu}"
+      MAX_UPLOAD_MB: "2048"
+      ENCODE_CONCURRENCY: "1"
+    volumes:
+      - ./data:/app/data

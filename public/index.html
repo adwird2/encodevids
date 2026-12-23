@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EncodeVids — Encoding Video ke HLS</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0f17;color:#e6ebf2}
+header{display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid #1c2536}
+.logo{font-weight:800;font-size:22px}.logo span{color:#38bdf8}
+main{max-width:1080px;margin:0 auto;padding:24px}
+.drop{border:2px dashed #2b3a55;border-radius:16px;padding:40px 20px;text-align:center;background:#101827;cursor:pointer;transition:.15s}
+.drop.over{border-color:#38bdf8;background:#0e2233}
+.drop b{font-size:18px}.muted{color:#8fa1b8;font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+input,select{background:#101827;border:1px solid #2b3a55;color:#e6ebf2;border-radius:10px;padding:10px 12px}
+button{background:#0284c7;border:0;color:#fff;border-radius:10px;padding:10px 16px;cursor:pointer;font-weight:600}
+button.ghost{background:#1c2536}button.danger{background:#7f1d1d}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px;margin-top:24px}
+.card{background:#101827;border:1px solid #1c2536;border-radius:16px;overflow:hidden}
+.thumb{width:100%;aspect-ratio:16/9;object-fit:cover;background:#000;display:block}
+.body{padding:14px}.title{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{display:inline-block;padding:2px 9px;border-radius:99px;font-size:12px;font-weight:700}
+.queued{background:#334155}.encoding{background:#854d0e}.done{background:#14532d}.failed{background:#7f1d1d}
+.bar{height:8px;background:#1c2536;border-radius:99px;overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;background:#38bdf8;transition:width .4s}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions button{padding:8px 12px;font-size:13px}
+dialog{background:#101827;color:#e6ebf2;border:1px solid #2b3a55;border-radius:16px;width:min(880px,94vw)}
+video{width:100%;border-radius:10px;background:#000}
+#token{width:200px}
+</style></head><body>
+<header><div class="logo">Encode<span>Vids</span></div>
+<div><input id="token" type="password" placeholder="Admin token (jika ada)"></div></header>
+<main>
+  <div class="drop" id="drop">
+    <b>🎬 Tarik &amp; letakkan video di sini</b>
+    <p class="muted">atau klik untuk pilih file — MP4, MKV, MOV, AVI, WebM, dll. Otomatis di-encode ke HLS multi-kualitas (240p–4K sesuai sumber).</p>
+    <input type="file" id="file" accept="video/*,.mkv,.avi,.mov,.webm" hidden>
+  </div>
+  <div class="row">
+    <input id="title" placeholder="Judul (opsional)" style="flex:1;min-width:200px">
+    <select id="maxHeight">
+      <option value="2160">Maks 4K</option><option value="1080" selected>Maks 1080p</option>
+      <option value="720">Maks 720p</option><option value="480">Maks 480p</option>
+    </select>
+    <span class="muted" id="upInfo"></span>
+  </div>
+  <div class="bar" id="upBarWrap" style="display:none"><i id="upBar" style="width:0"></i></div>
+
+  <h2 style="margin-top:32px">Video saya</h2>
+  <div class="grid" id="list"><p class="muted">Memuat…</p></div>
+</main>
+<dialog id="player"><video id="vid" controls playsinline></video>
+<div class="row"><button class="ghost" onclick="closePlayer()">Tutup</button></div></dialog>
+
+<script>
+const $=id=>document.getElementById(id);
+$('token').value=localStorage.getItem('ev_token')||'';
+$('token').onchange=e=>{localStorage.setItem('ev_token',e.target.value);load()};
+const headers=()=>$('token').value?{'x-api-key':$('token').value}:{};
+const fmtSize=b=>b>1e9?(b/1e9).toFixed(2)+' GB':(b/1e6).toFixed(1)+' MB';
+const fmtDur=s=>s?Math.floor(s/60)+':'+String(s%60).padStart(2,'0'):'-';
+
+async function load(){
+  const r=await fetch('/api/videos',{headers:headers()});
+  if(!r.ok){$('list').innerHTML='<p class="muted">Isi admin token yang benar untuk melihat daftar video.</p>';return}
+  const vs=await r.json();
+  $('list').innerHTML=vs.length?vs.map(v=>`
+   <div class="card">
+    ${v.thumbUrl?`<img class="thumb" src="${v.thumbUrl}">`:'<div class="thumb"></div>'}
+    <div class="body">
+      <div class="title" title="${v.title.replace(/"/g,'&quot;')}">${v.title}</div>
+      <p class="muted">${v.width}×${v.height} · ${fmtDur(v.duration)} · ${fmtSize(v.size)} ${v.renditions?.length?'· '+v.renditions.join(', '):''}</p>
+      <span class="badge ${v.status}">${v.status}${v.status==='encoding'?' '+v.progress+'%':''}</span>
+      ${v.status==='encoding'||v.status==='queued'?`<div class="bar"><i style="width:${v.progress}%"></i></div>`:''}
+      ${v.error?`<p class="muted" style="color:#fca5a5">${v.error}</p>`:''}
+      <div class="actions">
+        ${v.status==='done'?`<button onclick="play('${v.hlsUrl}')">▶ Putar</button>
+        <button class="ghost" onclick="copy(\`${v.embedCode}\`)">Copy embed</button>
+        <button class="ghost" onclick="copy('${v.hlsUrl}')">Copy HLS</button>`:''}
+        <button class="danger" onclick="del('${v.id}')">Hapus</button>
+      </div>
+    </div>
+   </div>`).join(''):'<p class="muted">Belum ada video. Upload yang pertama di atas.</p>';
+}
+function copy(t){navigator.clipboard.writeText(t);alert('Tersalin!')}
+async function del(id){if(!confirm('Hapus video ini beserta hasil encode-nya?'))return;
+  await fetch('/api/videos/'+id,{method:'DELETE',headers:headers()});load()}
+
+let hls;
+function play(url){$('player').showModal();const v=$('vid');
+  if(v.canPlayType('application/vnd.apple.mpegurl'))v.src=url;
+  else{hls=new Hls();hls.loadSource(url);hls.attachMedia(v)} v.play()}
+function closePlayer(){const v=$('vid');v.pause();v.removeAttribute('src');if(hls)hls.destroy();$('player').close()}
+
+async function uploadChunked(file){
+  // File besar dipotong 8 MiB supaya lolos batas body proxy (mis. InstaBox free 32 MiB)
+  $('upBarWrap').style.display='block';
+  try{
+    const init=await fetch('/api/uploads/init',{method:'POST',
+      headers:{'Content-Type':'application/json',...headers()},
+      body:JSON.stringify({filename:file.name,title:$('title').value,
+        maxHeight:+$('maxHeight').value,totalSize:file.size})});
+    if(!init.ok)throw new Error(await init.text());
+    const {uploadId,chunkSize}=await init.json();
+    let sent=0,index=0;
+    while(sent<file.size){
+      const part=file.slice(sent,sent+chunkSize);
+      const r=await fetch(`/api/uploads/${uploadId}/chunk?index=${index}`,
+        {method:'POST',headers:headers(),body:part});
+      if(!r.ok)throw new Error(await r.text());
+      sent+=part.size;index++;
+      const p=Math.round(sent/file.size*100);
+      $('upBar').style.width=p+'%';$('upInfo').textContent=`Upload ${file.name}: ${p}%`;
+    }
+    const done=await fetch(`/api/uploads/${uploadId}/complete`,{method:'POST',headers:headers()});
+    if(!done.ok)throw new Error(await done.text());
+    $('upInfo').textContent='Upload selesai, masuk antrean encoding ✔';
+  }catch(e){$('upInfo').textContent='Upload gagal: '+e.message}
+  setTimeout(()=>$('upBarWrap').style.display='none',1500);load();
+}
+function upload(file){
+  if(!file)return;
+  if(file.size>24*1024*1024)return uploadChunked(file);
+  const title=encodeURIComponent($('title').value||'');
+  const xhr=new XMLHttpRequest();
+  xhr.open('POST',`/api/videos?title=${title}&maxHeight=${$('maxHeight').value}`);
+  xhr.setRequestHeader('x-filename',encodeURIComponent(file.name));
+  if($('token').value)xhr.setRequestHeader('x-api-key',$('token').value);
+  $('upBarWrap').style.display='block';
+  xhr.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);
+    $('upBar').style.width=p+'%';$('upInfo').textContent=`Upload ${file.name}: ${p}%`}};
+  xhr.onload=()=>{$('upInfo').textContent=xhr.status===201?'Upload selesai, masuk antrean encoding ✔':'Gagal: '+xhr.responseText;
+    setTimeout(()=>$('upBarWrap').style.display='none',1500);load()};
+  xhr.onerror=()=>$('upInfo').textContent='Upload gagal (jaringan).';
+  xhr.send(file);
+}
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+$('file').onchange=e=>upload(e.target.files[0]);
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+drop.addEventListener('drop',e=>upload(e.dataTransfer.files[0]));
+
+load();setInterval(load,2500);
+</script></body></html>
